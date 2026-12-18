@@ -1,0 +1,353 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Najarny DTF Studio</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1020;color:white;font-family:Arial,sans-serif}
+header{padding:20px;background:#151d30;border-bottom:1px solid #35405a}
+h1{margin:0;color:#a78bfa}
+main{display:grid;grid-template-columns:290px 1fr;gap:18px;padding:18px}
+.panel{background:#151d30;padding:16px;border-radius:12px;margin-bottom:15px}
+h3{margin-top:0;color:#c4b5fd}
+label{display:block;margin:12px 0 5px;color:#cbd5e1}
+input,button{padding:10px;border-radius:7px;border:1px solid #45516b}
+input{width:100%;background:#0b1020;color:white}
+button{background:#8b5cf6;color:white;cursor:pointer;margin:4px 2px;border:0}
+button:hover{background:#7042d4}
+canvas{background:white;max-width:100%;height:auto;display:block}
+.stage{background:#070b14;padding:20px;border-radius:12px;overflow:auto}
+.small{font-size:12px;color:#aab5ca}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<header>
+<h1>NAJARNY DTF STUDIO</h1>
+<p>Professional DTF Gang Sheet Designer</p>
+</header>
+
+<main>
+<aside>
+
+<div class="panel">
+<h3>Gang Sheet Settings</h3>
+<label>Width (inches)</label>
+<input id="sw" type="number" value="13">
+<label>Height (inches)</label>
+<input id="sh" type="number" value="19">
+<label>Resolution (DPI)</label>
+<input id="dpi" type="number" value="300">
+<button onclick="newSheet()">Apply Sheet Size</button>
+</div>
+
+<div class="panel">
+<h3>Upload Artwork</h3>
+<input type="file" id="upload" accept="image/png,image/jpeg,image/webp" multiple>
+<p class="small">Transparent PNG recommended.</p>
+</div>
+
+<div class="panel">
+<h3>Selected Design</h3>
+<label>Width (inches)</label>
+<input id="iw" type="number" value="3" step=".1">
+<label>Height (inches)</label>
+<input id="ih" type="number" value="3" step=".1">
+<label>Rotation</label>
+<input id="rot" type="number" value="0">
+<button onclick="updateItem()">Update Design</button>
+<button onclick="duplicate()">Duplicate</button>
+<button onclick="deleteItem()">Delete</button>
+</div>
+
+<div class="panel">
+<h3>DTF Export</h3>
+<button onclick="exportPNG(false)">Export Colour PNG</button>
+<button onclick="exportPNG(true)">Export White Underbase</button>
+<p class="small">White underbase is exported as a separate transparent PNG.</p>
+</div>
+
+<div class="panel">
+<h3>Project</h3>
+<button onclick="saveProject()">Save Project</button>
+<button onclick="document.getElementById('project').click()">Open Project</button>
+<input type="file" id="project" accept=".json" hidden>
+</div>
+
+<p id="status" class="small">Ready to design.</p>
+</aside>
+
+<section>
+<div class="stage">
+<canvas id="sheet"></canvas>
+</div>
+<p class="small">Click artwork to select it. Drag artwork to move it.</p>
+</section>
+</main>
+
+<script>
+const canvas=document.getElementById("sheet");
+const ctx=canvas.getContext("2d");
+let W=13,H=19,DPI=300;
+let items=[];
+let selected=-1;
+let drag=null;
+let scale=30;
+
+function message(t){
+ document.getElementById("status").textContent=t;
+}
+
+function newSheet(){
+ W=Number(document.getElementById("sw").value)||13;
+ H=Number(document.getElementById("sh").value)||19;
+ DPI=Number(document.getElementById("dpi").value)||300;
+ if(W<=0||H<=0||DPI<=0||W>24||H>36||DPI>600){
+  message("Please use valid sheet dimensions and DPI.");
+  return;
+ }
+ render();
+ message("Sheet updated.");
+}
+
+function render(){
+ scale=Math.min(650/(H*DPI),750/(W*DPI),1);
+ canvas.width=Math.round(W*DPI*scale);
+ canvas.height=Math.round(H*DPI*scale);
+
+ ctx.fillStyle="white";
+ ctx.fillRect(0,0,canvas.width,canvas.height);
+
+ items.forEach((a,i)=>{
+  let x=a.x*DPI*scale;
+  let y=a.y*DPI*scale;
+  let w=a.w*DPI*scale;
+  let h=a.h*DPI*scale;
+
+  ctx.save();
+  ctx.translate(x+w/2,y+h/2);
+  ctx.rotate(a.rot*Math.PI/180);
+  ctx.drawImage(a.img,-w/2,-h/2,w,h);
+
+  if(i===selected){
+   ctx.strokeStyle="#8b5cf6";
+   ctx.lineWidth=2;
+   ctx.strokeRect(-w/2,-h/2,w,h);
+  }
+  ctx.restore();
+ });
+}
+
+document.getElementById("upload").onchange=async function(e){
+ for(const file of e.target.files){
+  const url=URL.createObjectURL(file);
+  const img=new Image();
+  await new Promise((resolve,reject)=>{
+   img.onload=resolve;
+   img.onerror=reject;
+   img.src=url;
+  });
+  const width=Math.min(4,img.width/DPI);
+  items.push({
+   img,
+   name:file.name,
+   x:.5,
+   y:.5,
+   w:width,
+   h:width*img.height/img.width,
+   rot:0
+  });
+  selected=items.length-1;
+  updateFields();
+ }
+ render();
+ message("Artwork uploaded.");
+ e.target.value="";
+};
+
+function updateFields(){
+ if(selected<0)return;
+ const a=items[selected];
+ document.getElementById("iw").value=a.w.toFixed(2);
+ document.getElementById("ih").value=a.h.toFixed(2);
+ document.getElementById("rot").value=a.rot;
+}
+
+function updateItem(){
+ if(selected<0)return;
+ const a=items[selected];
+ a.w=Math.max(.1,Number(document.getElementById("iw").value)||a.w);
+ a.h=Math.max(.1,Number(document.getElementById("ih").value)||a.h);
+ a.rot=Number(document.getElementById("rot").value)||0;
+ render();
+}
+
+function duplicate(){
+ if(selected<0)return;
+ const a=items[selected];
+ const img=new Image();
+ img.src=a.img.src;
+ const b={...a,img,x:a.x+.25,y:a.y+.25};
+ items.push(b);
+ selected=items.length-1;
+ updateFields();
+ render();
+}
+
+function deleteItem(){
+ if(selected<0)return;
+ items.splice(selected,1);
+ selected=-1;
+ render();
+ message("Design deleted.");
+}
+
+function hitTest(x,y){
+ for(let i=items.length-1;i>=0;i--){
+  const a=items[i];
+  const cx=(a.x+a.w/2)*DPI*scale;
+  const cy=(a.y+a.h/2)*DPI*scale;
+  if(Math.abs(x-cx)<a.w*DPI*scale/2 &&
+     Math.abs(y-cy)<a.h*DPI*scale/2)return i;
+ }
+ return -1;
+}
+
+canvas.onpointerdown=e=>{
+ const r=canvas.getBoundingClientRect();
+ const x=(e.clientX-r.left)*canvas.width/r.width;
+ const y=(e.clientY-r.top)*canvas.height/r.height;
+ selected=hitTest(x,y);
+ if(selected>=0){
+  const a=items[selected];
+  drag={x,y,ox:a.x,oy:a.y};
+  canvas.setPointerCapture(e.pointerId);
+  updateFields();
+ }
+ render();
+};
+
+canvas.onpointermove=e=>{
+ if(!drag||selected<0)return;
+ const r=canvas.getBoundingClientRect();
+ const x=(e.clientX-r.left)*canvas.width/r.width;
+ const y=(e.clientY-r.top)*canvas.height/r.height;
+ const a=items[selected];
+ a.x=Math.max(0,drag.ox+(x-drag.x)/(DPI*scale));
+ a.y=Math.max(0,drag.oy+(y-drag.y)/(DPI*scale));
+ render();
+};
+
+canvas.onpointerup=()=>drag=null;
+canvas.onpointercancel=()=>drag=null;
+
+function makeExport(white){
+ const out=document.createElement("canvas");
+ out.width=Math.round(W*DPI);
+ out.height=Math.round(H*DPI);
+ const c=out.getContext("2d");
+
+ items.forEach(a=>{
+  const x=a.x*DPI;
+  const y=a.y*DPI;
+  const w=a.w*DPI;
+  const h=a.h*DPI;
+
+  c.save();
+  c.translate(x+w/2,y+h/2);
+  c.rotate(a.rot*Math.PI/180);
+
+  if(!white){
+   c.drawImage(a.img,-w/2,-h/2,w,h);
+  }else{
+   const temp=document.createElement("canvas");
+   temp.width=Math.max(1,Math.round(w));
+   temp.height=Math.max(1,Math.round(h));
+   const tc=temp.getContext("2d");
+   tc.drawImage(a.img,0,0,temp.width,temp.height);
+   const pixels=tc.getImageData(0,0,temp.width,temp.height);
+   const p=pixels.data;
+
+   for(let i=0;i<p.length;i+=4){
+    const alpha=p[i+3];
+    p[i]=255;
+    p[i+1]=255;
+    p[i+2]=255;
+    p[i+3]=alpha;
+   }
+
+   tc.putImageData(pixels,0,0);
+   c.drawImage(temp,-w/2,-h/2,w,h);
+  }
+  c.restore();
+ });
+ return out;
+}
+
+function exportPNG(white){
+ const out=makeExport(white);
+ out.toBlob(blob=>{
+  if(!blob){message("Export failed.");return;}
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=url;
+  a.download=white?"najarny-white-underbase.png":"najarny-colour.png";
+  a.click();
+  URL.revokeObjectURL(url);
+  message(white?"White underbase exported.":"Colour artwork exported.");
+ },"image/png");
+}
+
+function saveProject(){
+ const data={
+  W,H,DPI,
+  items:items.map(a=>({
+   name:a.name,x:a.x,y:a.y,w:a.w,h:a.h,rot:a.rot,
+   src:a.img.src
+  }))
+ };
+ const blob=new Blob([JSON.stringify(data)],{type:"application/json"});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement("a");
+ a.href=url;
+ a.download="najarny-project.json";
+ a.click();
+ URL.revokeObjectURL(url);
+}
+
+document.getElementById("project").onchange=async e=>{
+ const file=e.target.files[0];
+ if(!file)return;
+ try{
+  const data=JSON.parse(await file.text());
+  W=data.W;H=data.H;DPI=data.DPI;
+  items=[];
+  for(const a of data.items){
+   const img=new Image();
+   img.src=a.src;
+   await new Promise((resolve,reject)=>{
+    img.onload=resolve;
+    img.onerror=reject;
+   });
+   items.push({...a,img});
+  }
+  document.getElementById("sw").value=W;
+  document.getElementById("sh").value=H;
+  document.getElementById("dpi").value=DPI;
+  selected=-1;
+  render();
+  message("Project opened.");
+ }catch(err){
+  message("Could not open project.");
+ }
+ e.target.value="";
+};
+
+newSheet();
+</script>
+</body>
+</html>
